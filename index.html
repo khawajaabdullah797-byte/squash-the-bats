@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Square vs Bats</title>
+<style>
+    body { margin: 0; background: black; overflow: hidden; }
+    canvas { display: block; margin: auto; background: black; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+canvas.width = 800;
+canvas.height = 600;
+
+// ------------------ GAME VARIABLES ------------------
+const PLAYER_SIZE = 30;
+const PLAYER_SPEED = 5;
+const BULLET_RADIUS = 6;
+const BULLET_SPEED = 9;
+const SHOTS_PER_SEC = 5;
+const SHOT_COOLDOWN = 1000 / SHOTS_PER_SEC;
+
+const BAT_SIZE = 28;
+const BAT_SPEED = 1.6;
+const BAT_SPAWN_INTERVAL = 1200; // ms
+
+let keys = {};
+let bullets = [];
+let bats = [];
+let stars = [];
+const STAR_COUNT = 120;
+let lastShot = 0;
+let lastSpawn = 0;
+let score = 0;
+let startTime = Date.now();
+
+// ------------------ SOUNDS ------------------
+// Replace these URLs with your own sound files or remove if not needed
+const shootSound = new Audio('shoot.wav'); 
+const gameOverSound = new Audio('game_over.wav'); 
+
+// ------------------ PLAYER ------------------
+const player = {
+    x: canvas.width/2 - PLAYER_SIZE/2,
+    y: canvas.height - 80,
+    width: PLAYER_SIZE,
+    height: PLAYER_SIZE
+};
+
+// ------------------ STARS ------------------
+for(let i=0;i<STAR_COUNT;i++){
+    stars.push({x: Math.random()*canvas.width, y: Math.random()*canvas.height});
+}
+
+// ------------------ EVENTS ------------------
+window.addEventListener('keydown', e=>{ keys[e.key.toLowerCase()] = true; });
+window.addEventListener('keyup', e=>{ keys[e.key.toLowerCase()] = false; });
+
+// ------------------ BULLET CLASS ------------------
+class Bullet{
+    constructor(x,y){ this.x=x; this.y=y; }
+    update(){ this.y -= BULLET_SPEED; }
+    draw(){ 
+        ctx.fillStyle='white'; 
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, BULLET_RADIUS,0,Math.PI*2);
+        ctx.fill();
+    }
+}
+
+// ------------------ BAT CLASS ------------------
+class Bat{
+    constructor(){
+        this.x = Math.random()*(canvas.width-80)+40;
+        this.y = -40;
+        this.phase = Math.random()*Math.PI*2;
+    }
+    update(){
+        const dx = (player.x + PLAYER_SIZE/2) - this.x;
+        const dy = (player.y + PLAYER_SIZE/2) - this.y;
+        const dist = Math.max(1, Math.hypot(dx, dy));
+        this.x += (dx/dist)*BAT_SPEED;
+        this.y += (dy/dist)*BAT_SPEED;
+        this.phase += 0.2;
+    }
+    draw(){
+        const wing = Math.sin(this.phase)*8;
+        ctx.fillStyle = '#141e78';
+        ctx.beginPath();
+        ctx.ellipse(this.x, this.y, BAT_SIZE/2, BAT_SIZE/2, 0, 0, Math.PI*2);
+        ctx.fill();
+        // wings
+        ctx.strokeStyle = '#141e78';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(this.x - BAT_SIZE, this.y);
+        ctx.lineTo(this.x - BAT_SIZE - wing, this.y - 10);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(this.x + BAT_SIZE, this.y);
+        ctx.lineTo(this.x + BAT_SIZE + wing, this.y - 10);
+        ctx.stroke();
+    }
+    rect(){ return {x:this.x-BAT_SIZE/2, y:this.y-BAT_SIZE/2, w:BAT_SIZE, h:BAT_SIZE}; }
+}
+
+// ------------------ GAME LOOP ------------------
+function update(){
+    const now = Date.now();
+
+    // PLAYER MOVE
+    if(keys['a'] || keys['arrowleft']) player.x -= PLAYER_SPEED;
+    if(keys['d'] || keys['arrowright']) player.x += PLAYER_SPEED;
+    if(keys['w'] || keys['arrowup']) player.y -= PLAYER_SPEED;
+    if(keys['s'] || keys['arrowdown']) player.y += PLAYER_SPEED;
+    player.x = Math.max(0, Math.min(player.x, canvas.width-PLAYER_SIZE));
+    player.y = Math.max(0, Math.min(player.y, canvas.height-PLAYER_SIZE));
+
+    // SHOOT
+    if(keys[' '] && now - lastShot > SHOT_COOLDOWN){
+        bullets.push(new Bullet(player.x+PLAYER_SIZE/2, player.y));
+        lastShot = now;
+        shootSound.currentTime=0;
+        shootSound.play();
+    }
+
+    // SPAWN BATS
+    if(now - lastSpawn > BAT_SPAWN_INTERVAL){
+        bats.push(new Bat());
+        lastSpawn = now;
+    }
+
+    // UPDATE BULLETS
+    bullets.forEach(b=>b.update());
+    bullets = bullets.filter(b=>b.y + BULLET_RADIUS > 0);
+
+    // UPDATE BATS
+    bats.forEach(b=>{
+        b.update();
+
+        // COLLIDE PLAYER
+        const r = b.rect();
+        if(player.x < r.x+r.w && player.x+PLAYER_SIZE > r.x &&
+           player.y < r.y+r.h && player.y+PLAYER_SIZE > r.y){
+            gameOverSound.play();
+            alert('Game Over! Score: '+score);
+            location.reload();
+        }
+
+        // COLLIDE BULLETS
+        bullets.forEach(bullet=>{
+            if(bullet.x>r.x && bullet.x<r.x+r.w && bullet.y>r.y && bullet.y<r.y+r.h){
+                b.dead = true;
+                bullet.dead = true;
+            }
+        });
+    });
+
+    bats = bats.filter(b=>!b.dead);
+    bullets = bullets.filter(b=>!b.dead);
+
+    // SCORE
+    score = Math.floor((now-startTime)/10000)*5;
+
+    draw();
+    requestAnimationFrame(update);
+}
+
+// ------------------ DRAW ------------------
+function draw(){
+    // BACKGROUND
+    ctx.fillStyle='black';
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.fillStyle='white';
+    stars.forEach(s=>ctx.fillRect(s.x,s.y,1,1));
+
+    // PLAYER
+    ctx.fillStyle='red';
+    ctx.fillRect(player.x, player.y, PLAYER_SIZE, PLAYER_SIZE);
+
+    // BULLETS
+    bullets.forEach(b=>b.draw());
+
+    // BATS
+    bats.forEach(b=>b.draw());
+
+    // SCORE
+    ctx.fillStyle='white';
+    ctx.font='20px Arial';
+    ctx.fillText('Score: '+score, 10, 25);
+}
+
+// ------------------ START ------------------
+update();
+
+</script>
+</body>
+</html>
